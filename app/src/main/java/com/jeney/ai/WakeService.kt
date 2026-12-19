@@ -76,7 +76,7 @@ class WakeService : Service() {
             .setOngoing(true)
             .build()
 
-    private fun status(s: String) {
+    fun status(s: String) {
         getSystemService(NotificationManager::class.java).notify(1, notification(s))
         onStatus?.invoke(s)
     }
@@ -181,7 +181,7 @@ class WakeService : Service() {
         recognizer = null
     }
 
-    private fun post(path: String, json: String, readMs: Int): String? {
+    fun post(path: String, json: String, readMs: Int): String? {
         val token = getSharedPreferences("jeney", MODE_PRIVATE).getString("token", "") ?: ""
         val c = URL(BASE + path).openConnection() as HttpURLConnection
         try {
@@ -204,8 +204,16 @@ class WakeService : Service() {
         thread {
             var reply: String? = null
             try {
-                reply = post("/chat", JSONObject().put("text", text).toString(), 90000)
-                    ?.let { JSONObject(it).getString("reply") }
+                val raw = post("/chat", JSONObject().put("text", text).toString(), 90000)
+                if (raw != null) {
+                    val j = JSONObject(raw)
+                    val task = j.optString("task", "")
+                    if (task.isNotBlank() && task != "null") {
+                        Agent.run(this, task)
+                        return@thread
+                    }
+                    reply = j.getString("reply")
+                }
             } catch (_: Exception) {}
             if (reply == null) {
                 speakLocal("Backend se connect nahi ho pa raha. Termux me jeney chalu karo.")
@@ -230,6 +238,64 @@ class WakeService : Service() {
             })
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jeney")
         }
+    }
+
+    fun endTask(say: String) { speakLocal(say) }
+
+    private fun isYes(t: String?): Boolean {
+        val s = (t ?: "").lowercase()
+        val words = s.split(Regex("\\s+"))
+        val neg = setOf("nahi", "nahin", "no", "mat", "ruk", "stop", "na", "नहीं", "मत", "रुक")
+        if (words.any { it in neg }) return false
+        val pos = setOf("haan", "han", "ha", "yes", "yeah", "ok", "okay", "karo", "kardo",
+            "theek", "bilkul", "sure", "हाँ", "हां", "करो", "ठीक")
+        return words.any { it in pos } || s.contains("kar do") || s.contains("कर दो")
+    }
+
+    fun confirm(prompt: String): Boolean {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var answer = false
+        main.post {
+            fun listenNow() {
+                if (!SpeechRecognizer.isRecognitionAvailable(this)) { latch.countDown(); return }
+                status("Haan ya nahi bolo...")
+                val r = SpeechRecognizer.createSpeechRecognizer(this)
+                r.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(p: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(v: Float) {}
+                    override fun onBufferReceived(b: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onPartialResults(p: Bundle?) {}
+                    override fun onEvent(t: Int, p: Bundle?) {}
+                    override fun onError(e: Int) {
+                        try { r.destroy() } catch (_: Exception) {}
+                        latch.countDown()
+                    }
+                    override fun onResults(res: Bundle?) {
+                        answer = isYes(res?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                        try { r.destroy() } catch (_: Exception) {}
+                        latch.countDown()
+                    }
+                })
+                r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, SPEECH_LANG)
+                })
+            }
+            if (ttsReady) {
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) { main.post { listenNow() } }
+                    override fun onError(id: String?) { main.post { listenNow() } }
+                })
+                tts?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "confirm")
+            } else {
+                listenNow()
+            }
+        }
+        latch.await(45, java.util.concurrent.TimeUnit.SECONDS)
+        return answer
     }
 
     private fun resume() {

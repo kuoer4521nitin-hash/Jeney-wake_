@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
@@ -35,10 +36,14 @@ class MainActivity : Activity() {
         status = TextView(this).apply { text = "Stopped"; textSize = 16f }
         val start = Button(this).apply { text = "Start Hey Jenny" }
         val stop = Button(this).apply { text = "Stop" }
+        val acc = Button(this).apply { text = "Accessibility settings kholo" }
+        val cancel = Button(this).apply { text = "Phone ka kaam roko" }
 
         root.addView(tokIn)
         root.addView(start)
         root.addView(stop)
+        root.addView(acc)
+        root.addView(cancel)
         root.addView(status)
 
         start.setOnClickListener {
@@ -49,6 +54,8 @@ class MainActivity : Activity() {
             stopService(Intent(this, WakeService::class.java))
             status.text = "Stopped"
         }
+        acc.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        cancel.setOnClickListener { Agent.cancel = true; status.text = "Roka ja raha hai..." }
         WakeService.onStatus = { s -> runOnUiThread { status.text = s } }
         setContentView(ScrollView(this).apply { addView(root) })
     }
