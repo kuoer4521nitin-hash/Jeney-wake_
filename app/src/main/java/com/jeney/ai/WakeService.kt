@@ -213,6 +213,7 @@ class WakeService : Service() {
                         return@thread
                     }
                     reply = j.getString("reply")
+                    MoodController.setMood(j.optString("mood", "neutral"))
                 }
             } catch (_: Exception) {}
             if (reply == null) {

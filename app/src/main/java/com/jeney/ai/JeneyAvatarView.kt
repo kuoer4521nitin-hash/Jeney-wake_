@@ -5,53 +5,174 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
+import android.graphics.Path
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.sin
 
-/** Lightweight animated holographic avatar drawn locally; no network image required. */
 class JeneyAvatarView(context: Context) : View(context) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var phase = 0f
-    init {
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 2600; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
-            addUpdateListener { phase = it.animatedValue as Float; invalidate() }; start()
-        }
-        contentDescription = "Animated JENEY holographic female avatar"
+    private var mood = "neutral"
+
+    private val moodObserver: (String) -> Unit = {
+        mood = it
+        invalidate()
     }
-    override fun onDraw(c: Canvas) {
-        super.onDraw(c)
-        val cx = width / 2f; val cy = height * .48f
-        val scale = resources.displayMetrics.density
-        val bob = sin(phase * Math.PI * 2).toFloat() * 4f * scale
-        val r = width.coerceAtMost(height).toFloat() * .39f
-        p.shader = RadialGradient(cx, cy + bob, r * 1.5f,
-            intArrayOf(Color.argb(95, 83, 75, 255), Color.argb(0, 40, 180, 255)), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy + bob, r * 1.5f, p); p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f * scale; p.color = Color.rgb(103, 207, 255)
-        c.drawCircle(cx, cy + bob, r * (1.08f + phase * .025f), p)
-        p.style = Paint.Style.FILL
-        p.color = Color.rgb(83, 73, 171); c.drawOval(cx-r*.67f, cy-r*.72f+bob, cx+r*.67f, cy+r*.95f+bob, p)
-        p.color = Color.rgb(246, 198, 190); c.drawOval(cx-r*.48f, cy-r*.52f+bob, cx+r*.48f, cy+r*.64f+bob, p)
-        // Hair cap and side locks
-        p.color = Color.rgb(40, 30, 74)
-        c.drawOval(cx-r*.52f, cy-r*.68f+bob, cx+r*.52f, cy+r*.10f+bob, p)
-        c.drawRoundRect(cx-r*.52f, cy-r*.22f+bob, cx-r*.35f, cy+r*.55f+bob, r*.12f, r*.12f, p)
-        c.drawRoundRect(cx+r*.35f, cy-r*.22f+bob, cx+r*.52f, cy+r*.55f+bob, r*.12f, r*.12f, p)
-        // Face details
-        p.color = Color.rgb(47, 40, 75)
-        c.drawCircle(cx-r*.19f, cy+r*.03f+bob, 2.8f*scale, p)
-        c.drawCircle(cx+r*.19f, cy+r*.03f+bob, 2.8f*scale, p)
-        p.color = Color.rgb(210, 103, 139); p.strokeWidth = 2f*scale; p.style = Paint.Style.STROKE
-        c.drawArc(cx-r*.13f, cy+r*.12f+bob, cx+r*.13f, cy+r*.35f+bob, 15f, 150f, false, p)
-        p.style = Paint.Style.FILL
-        // shoulders / outfit
-        p.color = Color.rgb(80, 113, 218)
-        c.drawRoundRect(cx-r*.72f, cy+r*.68f+bob, cx+r*.72f, cy+r*1.25f+bob, r*.35f, r*.35f, p)
-        p.color = Color.rgb(130, 225, 255)
-        c.drawCircle(cx, cy+r*.82f+bob, 4f*scale, p)
+
+    private val animator = ValueAnimator.ofFloat(0f, 6.28318f).apply {
+        duration = 2600
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            phase = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    init {
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        MoodController.addObserver(moodObserver)
+        if (!animator.isStarted) animator.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        MoodController.removeObserver(moodObserver)
+        animator.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    private fun color(c: Canvas, value: Int, style: Paint.Style = Paint.Style.FILL) {
+        paint.color = value
+        paint.style = style
+        paint.strokeWidth = 3f
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        val s = minOf(width / 200f, height / 220f)
+        if (s <= 0f) return
+
+        val c = canvas
+        c.save()
+        c.translate((width - 200f * s) / 2f, (height - 220f * s) / 2f)
+        c.scale(s, s)
+        c.translate(0f, sin(phase) * 3f)
+
+        // Hair behind head
+        color(c, Color.rgb(45, 30, 55))
+        c.drawOval(42f, 18f, 158f, 145f, paint)
+
+        // Neck and shoulders
+        color(c, Color.rgb(245, 190, 180))
+        c.drawRoundRect(82f, 125f, 118f, 158f, 12f, 12f, paint)
+
+        color(c, Color.rgb(120, 95, 210))
+        c.drawRoundRect(35f, 150f, 165f, 235f, 48f, 48f, paint)
+
+        // Face
+        color(c, Color.rgb(255, 220, 200))
+        c.drawOval(48f, 25f, 152f, 145f, paint)
+
+        // Front hair
+        color(c, Color.rgb(45, 30, 55))
+        val hair = Path().apply {
+            moveTo(48f, 85f)
+            quadTo(35f, 20f, 100f, 18f)
+            quadTo(170f, 15f, 152f, 90f)
+            quadTo(130f, 55f, 105f, 65f)
+            quadTo(75f, 48f, 48f, 85f)
+            close()
+        }
+        c.drawPath(hair, paint)
+
+        val happy = mood == "happy" || mood == "laughing"
+        val sad = mood == "sad" || mood == "upset"
+        val surprised = mood == "surprised"
+        val thinking = mood == "thinking"
+
+        // Eyes
+        color(c, Color.rgb(55, 40, 55))
+        if (happy || mood == "laughing") {
+            c.drawArc(67f, 77f, 91f, 95f, 190f, 160f, false, paint)
+            c.drawArc(109f, 77f, 133f, 95f, 190f, 160f, false, paint)
+        } else {
+            val eyeHeight = if (surprised) 15f else 9f
+            c.drawOval(69f, 80f, 89f, 80f + eyeHeight, paint)
+            c.drawOval(111f, 80f, 131f, 80f + eyeHeight, paint)
+
+            if (thinking) {
+                color(c, Color.WHITE)
+                c.drawCircle(82f, 85f, 3f, paint)
+                c.drawCircle(124f, 85f, 3f, paint)
+            }
+        }
+
+        // Eyebrows
+        color(c, Color.rgb(65, 40, 50), Paint.Style.STROKE)
+        if (sad) {
+            c.drawLine(67f, 70f, 89f, 76f, paint)
+            c.drawLine(111f, 76f, 133f, 70f, paint)
+        } else if (surprised) {
+            c.drawLine(68f, 65f, 90f, 63f, paint)
+            c.drawLine(110f, 63f, 132f, 65f, paint)
+        } else {
+            c.drawLine(68f, 72f, 89f, 71f, paint)
+            c.drawLine(111f, 71f, 132f, 72f, paint)
+        }
+
+        // Blush for shy / happy
+        if (mood == "shy" || happy) {
+            color(c, Color.rgb(245, 145, 155))
+            paint.alpha = 130
+            c.drawOval(55f, 105f, 78f, 115f, paint)
+            c.drawOval(122f, 105f, 145f, 115f, paint)
+            paint.alpha = 255
+        }
+
+        // Mouth
+        color(c, Color.rgb(145, 55, 75), Paint.Style.STROKE)
+        paint.strokeWidth = 3.5f
+
+        when {
+            mood == "laughing" -> {
+                color(c, Color.rgb(145, 55, 75))
+                c.drawOval(85f, 111f, 115f, 133f, paint)
+            }
+            surprised -> {
+                color(c, Color.rgb(145, 55, 75))
+                c.drawOval(91f, 108f, 109f, 130f, paint)
+            }
+            sad || mood == "upset" -> {
+                c.drawArc(83f, 119f, 117f, 141f, 200f, 140f, false, paint)
+            }
+            happy -> {
+                c.drawArc(80f, 105f, 120f, 135f, 10f, 160f, false, paint)
+            }
+            else -> {
+                val path = Path()
+                if (thinking) {
+                    path.moveTo(91f, 120f)
+                    path.quadTo(101f, 115f, 110f, 120f)
+                } else if (mood == "shy") {
+                    path.moveTo(91f, 119f)
+                    path.quadTo(100f, 124f, 109f, 119f)
+                } else {
+                    path.moveTo(91f, 119f)
+                    path.lineTo(109f, 119f)
+                }
+                c.drawPath(path, paint)
+            }
+        }
+
+        c.restore()
     }
 }
